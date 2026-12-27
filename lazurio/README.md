@@ -15,6 +15,9 @@ a s návrhem pro upstream, aby fork nikdy nebránil převzetí novějšího upst
 | `lazurio/fork-check.sh` | Ověří, že commit je přesný upstream tag a k němu jen overlay, opravy ze seznamu a verze vydání. |
 | `lazurio/package-diff.sh`, `lazurio/package-diff.test.sh` | Pravidlo kontroly forku pro `package.json` (smí se lišit jen řádek s verzí) a jeho test. |
 | `lazurio/patches.list` | Seznam oprav kódu: předmět commitu a soubory, které smí měnit. |
+| `lazurio/test.sh` | Spustí testy oprav a testy upstreamu, které načítají změněné zdroje. |
+| `lazurio/ci-bun.sh` | Nainstaluje na runner Bun ve verzi CI upstreamu, ověřený otiskem. |
+| `.github/workflows/lazurio-check.yml`, `.github/workflows/lazurio-upstream-check.yml` | Kontroly v GitHub Actions (oddíl GitHub Actions). |
 | `lazurio/upstream-check.sh` | Přenese opravy na novější upstream tag a skončí chybou, když se nepřenesou čistě. |
 | `lazurio/upgrade-test/` | Zkouška přechodu mozku ze starého vydání na nové, na smyšlených datech. |
 
@@ -68,12 +71,14 @@ zkouškou přechodu.
 ## Vydání
 
 1. **Větev.** Z `master` založ `lazurio/sync-v<verze>` a slouč do ní upstream
-   tag merge commitem (`git merge --no-ff v<verze>`). Overlay zůstává jen
-   v `lazurio/`, takže by merge neměl mít konflikty. Pokud je má, je to nález
-   pro review, ne věc k tichému vyřešení.
-2. **Kontrola forku.** `lazurio/fork-check.sh v<verze>` musí skončit `ok`.
-   Když fork nese opravy kódu, musí projít i
+   tag merge commitem (`git merge --no-ff --no-commit v<verze>`). Ještě
+   před commitem odstraň workflow upstreamu (oddíl Workflow upstreamu při synchronizaci);
+   konflikty v nich se čekají. Jiný konflikt je nález pro review, ne věc
+   k tichému vyřešení.
+2. **Kontrola forku.** `lazurio/fork-check.sh v<verze>` musí skončit `ok`,
+   a to ještě před pushem větve. Když fork nese opravy kódu, musí projít i
    `lazurio/upstream-check.sh v<verze> v<nejnovější stabilní verze> --test`.
+   První z nich a testy pouští v pull requestu i `Lazurio check`.
 3. **Zkouška přechodu.** Do prázdné složky mimo repozitář spusť
    `lazurio/upgrade-test/run.sh <složka> github:Lazurio/gbrain#<předchozí tag> github:Lazurio/gbrain#lazurio/sync-v<verze>`.
    Skript postaví mozek na předchozím vydání tak, jak ho zakládá Lazurio
@@ -98,11 +103,71 @@ zkouškou přechodu.
    Organizaci. Před přechodem každého Prostředí se zálohuje `~/.gbrain`
    a checkout vaultu.
 
-GitHub Actions jsou ve forku vypnuté, aby v něm neběžely workflow upstreamu.
-Kontroly proto spouští ten, kdo vydání připravuje, a jejich výstup patří do
-pull requestu. Workflow `.github/workflows/lazurio-upstream-check.yml` je
-připravený pro den, kdy se Actions ve forku zapnou jen pro workflow Lazuria.
-Pak kontrolu přenosu spustí každý den a u každého pull requestu sám.
+## GitHub Actions
+
+Ve forku smějí běžet jen dvě workflow, obě naše:
+
+| Workflow | Kdy běží | Co dělá |
+| --- | --- | --- |
+| `lazurio-check.yml` | každý pull request do `master`, push do `master`, tag vydání, ručně pro jeden commit | Spustí `fork-check.sh`, typovou kontrolu a `lazurio/test.sh`: vlastní testy oprav a každý unit test upstreamu, který načítá zdroj změněný opravou. Úloha `Lazurio check` je povinná, bez ní se do `master` neslučuje. |
+| `lazurio-upstream-check.yml` | denně, ručně | Přenese opravy na nejnovější stabilní upstream a pustí tam jejich testy. Pro sloučení povinná není: nové vydání upstreamu nesmí zastavit nesouvisející změnu. |
+
+Celou sadu testů upstream pouští na svém tagu sám, na vlastních strojích. Fork
+ji neopakuje a hlídá to, co proti tomu tagu mění.
+
+**Fork nenese žádné workflow upstreamu.** Ta vydávají, povyšují, zapisují do
+issues nebo hodiny testují na strojích, které fork nemá. Soubor, který
+v repozitáři není, se nemůže spustit, ať jsou Actions nastavené jakkoli, takže
+není co vypínat ani hlídat v nastavení. `fork-check.sh` skončí chybou, když
+commit nese workflow, které není naše. Druhou pojistkou je nastavení Actions:
+povolené jsou jen akce vlastní organizace (`allowed_actions: local_only`),
+a naše workflow proto žádné `uses:` nemají.
+
+Některé testy upstreamu soubory workflow čtou a ve forku by proto neprošly.
+`lazurio/test.sh` je nepouští; celou sadu pouští upstream u sebe.
+
+### Workflow upstreamu při synchronizaci
+
+Merge upstreamu workflow vrací: změněná jako konflikt „deleted in HEAD“, nová
+rovnou. Slučuj proto s `--no-commit` a **před commitem** je odstraň:
+
+```
+git ls-files .github/workflows | grep -v '/lazurio-' | sort -u | xargs -r git rm -qf --
+```
+
+Pak spusť `lazurio/fork-check.sh v<verze>` a teprve po `ok` větev pushni.
+GitHub spouští workflow z commitu, který do něj přijde, takže větev, která je
+nese, se nesmí na GitHub dostat vůbec, ani rozpracovaná. Když se to stane,
+vypni Actions (níže) a větev smaž.
+
+Fork si ze založení nese i staré větve upstreamu s jejich workflow. Do nich se
+nic nepushuje a pull requesty míří jen do `master`; zbytek drží `local_only`.
+
+### Vypnutí Actions (cesta zpět)
+
+Když se něco rozběhne nebo kontrola brání práci:
+
+1. `gh api -X PUT repos/Lazurio/gbrain/actions/permissions -F enabled=false`.
+   Nic dalšího se nespustí. Běžící běhy zruš přes `gh run list` a
+   `gh run cancel`.
+2. Má-li fork zůstat bez Actions déle, odeber i ruleset, který na `master`
+   vyžaduje `Lazurio check`, jinak nepůjde sloučit nic:
+   `gh api repos/Lazurio/gbrain/rulesets` ukáže jeho číslo,
+   `gh api -X DELETE repos/Lazurio/gbrain/rulesets/<číslo>` ho smaže. Kontroly
+   pak zase spouští ten, kdo vydání připravuje, a výstup dá do pull requestu.
+3. Zpátky se Actions zapínají vždy s `allowed_actions=local_only` a vrací se
+   i ruleset.
+
+### Ruční běhy
+
+**Kontrola jednoho commitu,** třeba toho, který Lazurio připíná:
+`gh workflow run lazurio-check.yml -R Lazurio/gbrain -f commit=<celé SHA>`.
+Commit vydání se kontroluje sám při pushi tagu, takže pin má zelený běh přímo
+na svém commitu.
+
+Ve veřejném repozitáři GitHub po 60 dnech bez aktivity vypne workflow
+s plánem. Týká se to jen `lazurio-upstream-check.yml`; před vydáním ho proto
+spusť ručně, nebo pusť `upstream-check.sh` sám.
 
 ## Cesta zpět
 
