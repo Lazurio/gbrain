@@ -90,7 +90,7 @@ zkouškou přechodu.
    start starého vydání nad migrovanou databází a obnovu ze zálohy.
 4. **Pull request** do `master` popiš výstupy obou kontrol, verzí schématu
    databáze před přechodem a po něm a riziky. Review a merge řídí pravidla
-   Organizace LazurioDevelopment (review `agentrozjedemeai`). Merge je jen
+   Organizace LazurioDevelopment (review `lazurio-pablo`). Merge je jen
    merge commit, nikdy squash ani rebase: historie upstreamu musí zůstat
    předkem `master`.
 5. **Tag.** Po merge vytvoř na merge commitu v `master` anotovaný tag
