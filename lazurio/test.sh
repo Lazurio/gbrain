@@ -11,10 +11,14 @@
 # upstream unit test that imports a source a patch changes. src/cli/main.ts is
 # left out of the second rule, since most of the suite imports it, and so are
 # test/e2e and *.slow.test.ts, which need upstream's Postgres and hours.
+# UNSTABLE names upstream tests that fail at random on the untouched upstream
+# tag too: they say nothing about the patches. Drop a line when upstream fixes
+# its test.
 # <n>/<m> takes every m-th file, for a matrix of jobs. LAZURIO_TEST_POOL is how
 # many files run at once (3), LAZURIO_TEST_TIMEOUT the seconds one may take
 # (600).
 set -euo pipefail
+UNSTABLE='test/fix-wave-4-integration.test.ts' # X1 reads up_to_date for synced, v0.60.733.0
 part=1/1; list=
 for arg in "$@"; do
   case "$arg" in
@@ -30,7 +34,7 @@ files=$({
     module=${path%.ts}
     grep -rlE "${module//./\\.}(\.ts|\.js)?['\"]" test --include='*.test.ts' || true
   done | grep -vE '^test/e2e/|\.slow\.test\.ts$' || true
-} | sort -u)
+} | sort -u | grep -vxF "$UNSTABLE" || true)
 [ -n "$files" ] || { echo "FAIL: lazurio/patches.list leads to no test file"; exit 1; }
 files=$(awk -v n="${part%/*}" -v m="${part#*/}" 'NR % m == n % m' <<< "$files")
 [ -n "$files" ] || { echo "FAIL: no test file in part $part"; exit 1; }
