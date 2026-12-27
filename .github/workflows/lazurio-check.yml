@@ -3,9 +3,9 @@
 # the tests of what the patches change pass. The ruleset of `master` requires
 # the job "Lazurio check", so nothing merges without it.
 #
-# No `uses:` on purpose. This fork's Actions allow only actions of its own
-# organization, so no upstream workflow gets past its first step even when one
-# is enabled by mistake. The repository is public: the checkout is plain git.
+# No `uses:` on purpose: this fork's Actions allow only actions of its own
+# organization, so nothing from elsewhere runs here. The repository is public:
+# the checkout is plain git.
 #
 # A dispatch with `commit` checks one exact commit, such as the one a Lazurio
 # release pins, with the scripts of the dispatched branch. A release tag is
@@ -48,20 +48,9 @@ jobs:
     name: fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
     env:
       DEPTH: ""
     steps:
-      - name: Every upstream workflow is switched off
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          active=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows?per_page=100" \
-            --jq '.workflows[] | select(.state == "active" and (.path | startswith(".github/"))) | .path')
-          foreign=$(grep -vE '^\.github/workflows/lazurio-(upstream-)?check\.yml$' <<< "$active" || true)
-          [ -z "$foreign" ] || { echo "::error::switch these off first (lazurio/README.md, GitHub Actions):"; echo "$foreign"; exit 1; }
       - name: Check out
         run: bash -euo pipefail -c "$CHECKOUT"
       - name: The fork check's package.json rule
