@@ -1,0 +1,114 @@
+# Lazurio's check of the fork (lazurio/README.md): the commit is an upstream
+# stable release plus the overlay and the listed patches, it type-checks, and
+# the tests of what the patches change pass. The ruleset of `master` requires
+# the job "Lazurio check", so nothing merges without it.
+#
+# No `uses:` on purpose. This fork's Actions allow only actions of its own
+# organization, so no upstream workflow gets past its first step even when one
+# is enabled by mistake. The repository is public: the checkout is plain git.
+#
+# A dispatch with `commit` checks one exact commit, such as the one a Lazurio
+# release pins, with the scripts of the dispatched branch. A release tag is
+# checked when it is pushed.
+name: Lazurio check
+run-name: Lazurio check ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    tags: ["v*-lazurio.*"]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The full SHA to check (the head of the dispatched ref when empty)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: lazurio-check-${{ inputs.commit || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  COMMIT: ${{ inputs.commit || github.sha }}
+  # Fetches the commit under test into the workspace and the scripts of this
+  # workflow's own revision into $RUNNER_TEMP/tools.
+  CHECKOUT: |
+    [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit is not a full SHA"; exit 1; }
+    git init -q .
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+    git fetch -q $DEPTH origin "$COMMIT" "$GITHUB_SHA"
+    git checkout -q --detach "$COMMIT"
+    test "$(git rev-parse HEAD)" = "$COMMIT"
+    mkdir -p "$RUNNER_TEMP/tools"
+    git archive "$GITHUB_SHA" lazurio | tar -x -C "$RUNNER_TEMP/tools"
+    echo "checking $COMMIT with the scripts of $GITHUB_SHA"
+jobs:
+  fork:
+    name: fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      DEPTH: ""
+    steps:
+      - name: Every upstream workflow is switched off
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          active=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows?per_page=100" \
+            --jq '.workflows[] | select(.state == "active" and (.path | startswith(".github/"))) | .path')
+          foreign=$(grep -vE '^\.github/workflows/lazurio-(upstream-)?check\.yml$' <<< "$active" || true)
+          [ -z "$foreign" ] || { echo "::error::switch these off first (lazurio/README.md, GitHub Actions):"; echo "$foreign"; exit 1; }
+      - name: Check out
+        run: bash -euo pipefail -c "$CHECKOUT"
+      - name: The fork check's package.json rule
+        run: bash "$RUNNER_TEMP/tools/lazurio/package-diff.test.sh"
+      - name: Upstream release plus the overlay and the listed patches
+        run: |
+          git fetch -q --tags https://github.com/garrytan/gbrain.git
+          upstream=$(git tag --merged HEAD 'v*' | grep -v -- '-lazurio' | sort -V | tail -1)
+          bash "$RUNNER_TEMP/tools/lazurio/fork-check.sh" "$upstream" "$COMMIT"
+  types:
+    name: types
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEPTH: --depth=1
+    steps:
+      - name: Check out
+        run: bash -euo pipefail -c "$CHECKOUT"
+      - run: bash "$RUNNER_TEMP/tools/lazurio/ci-bun.sh" "$RUNNER_TEMP/bun"
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+  tests:
+    name: tests ${{ matrix.part }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      DEPTH: ""
+    steps:
+      - name: Check out
+        run: bash -euo pipefail -c "$CHECKOUT"
+      - run: bash "$RUNNER_TEMP/tools/lazurio/ci-bun.sh" "$RUNNER_TEMP/bun"
+      - run: bun install --frozen-lockfile
+      - run: bash "$RUNNER_TEMP/tools/lazurio/test.sh" ${{ matrix.part }}/4
+  check:
+    name: Lazurio check
+    if: always()
+    needs: [fork, types, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success" ]

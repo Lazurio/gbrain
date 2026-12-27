@@ -15,6 +15,10 @@ a s návrhem pro upstream, aby fork nikdy nebránil převzetí novějšího upst
 | `lazurio/fork-check.sh` | Ověří, že commit je přesný upstream tag a k němu jen overlay, opravy ze seznamu a verze vydání. |
 | `lazurio/package-diff.sh`, `lazurio/package-diff.test.sh` | Pravidlo kontroly forku pro `package.json` (smí se lišit jen řádek s verzí) a jeho test. |
 | `lazurio/patches.list` | Seznam oprav kódu: předmět commitu a soubory, které smí měnit. |
+| `lazurio/workflows.list` | Workflow upstreamu, která jsou ve forku vypnutá. |
+| `lazurio/test.sh` | Spustí testy oprav a testy upstreamu, které načítají změněné zdroje. |
+| `lazurio/ci-bun.sh` | Nainstaluje na runner Bun ve verzi CI upstreamu, ověřený otiskem. |
+| `.github/workflows/lazurio-check.yml`, `.github/workflows/lazurio-upstream-check.yml` | Kontroly v GitHub Actions (oddíl GitHub Actions). |
 | `lazurio/upstream-check.sh` | Přenese opravy na novější upstream tag a skončí chybou, když se nepřenesou čistě. |
 | `lazurio/upgrade-test/` | Zkouška přechodu mozku ze starého vydání na nové, na smyšlených datech. |
 
@@ -74,6 +78,7 @@ zkouškou přechodu.
 2. **Kontrola forku.** `lazurio/fork-check.sh v<verze>` musí skončit `ok`.
    Když fork nese opravy kódu, musí projít i
    `lazurio/upstream-check.sh v<verze> v<nejnovější stabilní verze> --test`.
+   První z nich a testy pouští v pull requestu i `Lazurio check`.
 3. **Zkouška přechodu.** Do prázdné složky mimo repozitář spusť
    `lazurio/upgrade-test/run.sh <složka> github:Lazurio/gbrain#<předchozí tag> github:Lazurio/gbrain#lazurio/sync-v<verze>`.
    Skript postaví mozek na předchozím vydání tak, jak ho zakládá Lazurio
@@ -98,11 +103,48 @@ zkouškou přechodu.
    Organizaci. Před přechodem každého Prostředí se zálohuje `~/.gbrain`
    a checkout vaultu.
 
-GitHub Actions jsou ve forku vypnuté, aby v něm neběžely workflow upstreamu.
-Kontroly proto spouští ten, kdo vydání připravuje, a jejich výstup patří do
-pull requestu. Workflow `.github/workflows/lazurio-upstream-check.yml` je
-připravený pro den, kdy se Actions ve forku zapnou jen pro workflow Lazuria.
-Pak kontrolu přenosu spustí každý den a u každého pull requestu sám.
+## GitHub Actions
+
+Ve forku smějí běžet jen dvě workflow, obě naše:
+
+| Workflow | Kdy běží | Co dělá |
+| --- | --- | --- |
+| `lazurio-check.yml` | každý pull request do `master`, push do `master`, tag vydání, ručně pro jeden commit | Ověří, že jsou workflow upstreamu vypnutá, spustí `fork-check.sh`, typovou kontrolu a `lazurio/test.sh`: vlastní testy oprav a každý unit test upstreamu, který načítá zdroj změněný opravou. Úloha `Lazurio check` je povinná, bez ní se do `master` neslučuje. |
+| `lazurio-upstream-check.yml` | denně, ručně | Přenese opravy na nejnovější stabilní upstream a pustí tam jejich testy. Pro sloučení povinná není: nové vydání upstreamu nesmí zastavit nesouvisející změnu. |
+
+Celou sadu testů upstream pouští na svém tagu sám, na vlastních strojích. Fork
+ji neopakuje a hlídá to, co proti tomu tagu mění.
+
+Aby se nerozběhla workflow upstreamu, která vydávají, povyšují, zapisují nebo
+pálí čas, platí tři věci zároveň:
+
+1. **Actions forku povolují jen akce vlastní organizace** (`allowed_actions:
+   local_only`). Každé workflow upstreamu, které vydává nebo zapisuje obsah,
+   začíná cizí akcí, takže se nespustí, ani když ho někdo omylem zapne. Naše
+   workflow proto žádné `uses:` nemají.
+2. **Každé workflow upstreamu je v Actions vypnuté.** Seznam je
+   v `lazurio/workflows.list`.
+3. **Kontrola to hlídá.** `fork-check.sh` skončí chybou na souboru, který není
+   náš ani v seznamu, a `lazurio-check.yml` na workflow, které je zapnuté.
+
+Soubory upstreamu nemažeme: každá synchronizace by kvůli nim měla konflikt
+a čtou je i testy upstreamu.
+
+**Když upstream workflow přidá nebo přejmenuje,** kontrola v synchronizačním
+pull requestu ho vypíše. Přečti, co dělá, přidej jeho soubor do
+`lazurio/workflows.list` a vypni ho:
+`gh api -X PUT repos/Lazurio/gbrain/actions/workflows/<soubor>/disable`.
+GitHub zná workflow někdy až po sloučení. Vypni ho pak hned po něm a kontrolu
+na `master` spusť znovu.
+
+**Kontrola jednoho commitu,** třeba toho, který Lazurio připíná:
+`gh workflow run lazurio-check.yml -R Lazurio/gbrain -f commit=<celé SHA>`.
+Commit vydání se kontroluje sám při pushi tagu, takže pin má zelený běh přímo
+na svém commitu.
+
+Ve veřejném repozitáři GitHub po 60 dnech bez aktivity vypne workflow
+s plánem. Týká se to jen `lazurio-upstream-check.yml`; před vydáním ho proto
+spusť ručně, nebo pusť `upstream-check.sh` sám.
 
 ## Cesta zpět
 
