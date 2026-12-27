@@ -69,7 +69,7 @@ jobs:
       - name: Upstream release plus the overlay and the listed patches
         run: |
           git fetch -q --tags https://github.com/garrytan/gbrain.git
-          upstream=$(git tag --merged HEAD 'v*' | grep -v -- '-lazurio' | sort -V | tail -1)
+          upstream=$(git tag --merged HEAD 'v*' | grep -xE 'v[0-9]+(\.[0-9]+){3}' | sort -V | tail -1)
           bash "$RUNNER_TEMP/tools/lazurio/fork-check.sh" "$upstream" "$COMMIT"
   types:
     name: types

@@ -75,7 +75,9 @@ zkouškou přechodu.
    tag merge commitem (`git merge --no-ff v<verze>`). Overlay zůstává jen
    v `lazurio/`, takže by merge neměl mít konflikty. Pokud je má, je to nález
    pro review, ne věc k tichému vyřešení.
-2. **Kontrola forku.** `lazurio/fork-check.sh v<verze>` musí skončit `ok`.
+2. **Kontrola forku.** `lazurio/fork-check.sh v<verze>` musí skončit `ok`,
+   a to ještě před pushem větve. Když ohlásí nové workflow upstreamu, pokračuj
+   podle oddílu Když upstream workflow přidá nebo přejmenuje.
    Když fork nese opravy kódu, musí projít i
    `lazurio/upstream-check.sh v<verze> v<nejnovější stabilní verze> --test`.
    První z nich a testy pouští v pull requestu i `Lazurio check`.
@@ -130,12 +132,54 @@ pálí čas, platí tři věci zároveň:
 Soubory upstreamu nemažeme: každá synchronizace by kvůli nim měla konflikt
 a čtou je i testy upstreamu.
 
-**Když upstream workflow přidá nebo přejmenuje,** kontrola v synchronizačním
-pull requestu ho vypíše. Přečti, co dělá, přidej jeho soubor do
-`lazurio/workflows.list` a vypni ho:
-`gh api -X PUT repos/Lazurio/gbrain/actions/workflows/<soubor>/disable`.
-GitHub zná workflow někdy až po sloučení. Vypni ho pak hned po něm a kontrolu
-na `master` spusť znovu.
+### Když upstream workflow přidá nebo přejmenuje
+
+Nové workflow je pro GitHub zapnuté a může se spustit dřív, než ho jde
+vypnout: pushem synchronizační větve, otevřením pull requestu nebo sloučením.
+`local_only` ho nezastaví, když má úlohu na runneru GitHubu (`ubuntu-*`,
+`macos-*`, `windows-*`) jen s kroky `run:` nebo s místní akcí
+`./.github/actions/…`. Celá synchronizace proto proběhne s vypnutými Actions.
+Postup platí vždy, i když workflow vypadá neškodně:
+
+1. **Před pushem** spusť `lazurio/fork-check.sh v<verze>`. Nové workflow vypíše
+   jménem. Soubor přidej do `lazurio/workflows.list` a do pull requestu napiš,
+   na co se spouští (`on:`), kde běží (`runs-on`), jaká má práva a jestli má
+   úlohu bez cizí akce.
+2. **Vypni Actions**
+   (`gh api -X PUT repos/Lazurio/gbrain/actions/permissions -F enabled=false`),
+   teprve pak větev pushni a otevři pull request. Stejně udělej každý další
+   push do něj.
+3. **Povinnou kontrolu spusť ručně.** Zapni Actions s omezením
+   (`-F enabled=true -f allowed_actions=local_only`) a pusť jen ji:
+   `gh workflow run lazurio-check.yml -R Lazurio/gbrain --ref lazurio/sync-v<verze>`.
+   Běží na posledním commitu větve, takže platí i pro pull request. Události
+   z doby, kdy byly Actions vypnuté, GitHub zpětně nespouští. Dokud běží, na
+   pull request nesahej (push, štítek, zavření ani otevření).
+4. **Před sloučením Actions zase vypni** a sluč.
+5. **Nové workflow zakaž, dokud jsou Actions vypnuté:**
+   `gh api -X PUT repos/Lazurio/gbrain/actions/workflows/<soubor>/disable`.
+   Když to GitHub při vypnutých Actions odmítne, zapni je s `local_only`
+   a workflow zakaž hned dalším příkazem.
+6. **Zapni Actions** s `local_only` a přečti stav zpátky: aktivní smí být jen
+   `lazurio-*.yml` a `gh run list -R Lazurio/gbrain` nesmí ukázat běh ničeho
+   jiného. Zbloudilý běh zruš (`gh run cancel`).
+
+### Vypnutí Actions (cesta zpět)
+
+Když se něco rozběhne nebo kontrola brání práci:
+
+1. `gh api -X PUT repos/Lazurio/gbrain/actions/permissions -F enabled=false`.
+   Nic dalšího se nespustí. Běžící běhy zruš přes `gh run list` a
+   `gh run cancel`.
+2. Má-li fork zůstat bez Actions déle, odeber i ruleset, který na `master`
+   vyžaduje `Lazurio check`, jinak nepůjde sloučit nic:
+   `gh api repos/Lazurio/gbrain/rulesets` ukáže jeho číslo,
+   `gh api -X DELETE repos/Lazurio/gbrain/rulesets/<číslo>` ho smaže. Kontroly
+   pak zase spouští ten, kdo vydání připravuje, a výstup dá do pull requestu.
+3. Zpátky se Actions zapínají vždy s `allowed_actions=local_only` a vrací se
+   i ruleset.
+
+### Ruční běhy
 
 **Kontrola jednoho commitu,** třeba toho, který Lazurio připíná:
 `gh workflow run lazurio-check.yml -R Lazurio/gbrain -f commit=<celé SHA>`.

@@ -34,7 +34,7 @@ $extra"
 version_only=$(git diff -U0 "$TAG" "$COMMIT" -- package.json | bash "$(dirname "$0")/package-diff.sh")
 [ -z "$version_only" ] || fail "package.json differs from $TAG beyond its version:
 $version_only"
-known=$(grep -v '^#' "$(dirname "$0")/workflows.list")
+known=$(grep -vE '^(#|$)' "$(dirname "$0")/workflows.list")
 new=$(git ls-tree --name-only "$COMMIT" .github/workflows/ | sed 's|.*/||' \
   | grep -vE '^lazurio-(upstream-)?check\.yml$' | grep -vxF "$known" || true)
 [ -z "$new" ] || fail "upstream added a workflow this fork does not know (lazurio/README.md, GitHub Actions):

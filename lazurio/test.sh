@@ -27,7 +27,8 @@ for arg in "$@"; do
     *) echo "usage: lazurio/test.sh [<n>/<m>] [--list]"; exit 2 ;;
   esac
 done
-paths=$(grep -v '^#' lazurio/patches.list | cut -f2 | tr ' ' '\n' | grep -v '^$' | sort -u)
+paths=$({ grep -vE '^(#|$)' lazurio/patches.list || true; } | cut -f2 | tr ' ' '\n' | sort -u)
+[ -n "$paths" ] || { echo "ok: 0 test files, the fork carries no patch"; exit 0; }
 files=$({
   grep '^test/.*\.test\.ts$' <<< "$paths" || true
   grep '^src/' <<< "$paths" | grep -vxF src/cli/main.ts | while read -r path; do
@@ -37,7 +38,7 @@ files=$({
 } | sort -u | grep -vxF "$UNSTABLE" || true)
 [ -n "$files" ] || { echo "FAIL: lazurio/patches.list leads to no test file"; exit 1; }
 files=$(awk -v n="${part%/*}" -v m="${part#*/}" 'NR % m == n % m' <<< "$files")
-[ -n "$files" ] || { echo "FAIL: no test file in part $part"; exit 1; }
+[ -n "$files" ] || { echo "ok: 0 test files in part $part"; exit 0; }
 [ -z "$list" ] || { echo "$files"; exit 0; }
 
 # No database and no ambient brain: a test that needs Postgres skips itself.

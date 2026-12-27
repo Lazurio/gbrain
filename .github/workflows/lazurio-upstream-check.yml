@@ -25,7 +25,7 @@ jobs:
       - run: bash lazurio/ci-bun.sh "$RUNNER_TEMP/bun"
       - name: The patches carry onto the newest upstream stable release
         run: |
-          current=$(git tag --merged HEAD 'v*' | grep -v -- '-lazurio' | sort -V | tail -1)
-          newest=$(git tag -l 'stable-v*' | sed 's/^stable-//' | sort -V | tail -1)
+          current=$(git tag --merged HEAD 'v*' | grep -xE 'v[0-9]+(\.[0-9]+){3}' | sort -V | tail -1)
+          newest=$(git tag -l 'stable-v*' | sed 's/^stable-//' | grep -xE 'v[0-9]+(\.[0-9]+){3}' | sort -V | tail -1)
           echo "current $current, newest stable $newest"
           bash lazurio/upstream-check.sh "$current" "$newest" --test
