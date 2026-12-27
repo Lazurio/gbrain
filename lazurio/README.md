@@ -71,13 +71,12 @@ zkouškou přechodu.
 ## Vydání
 
 1. **Větev.** Z `master` založ `lazurio/sync-v<verze>` a slouč do ní upstream
-   tag merge commitem (`git merge --no-ff v<verze>`). Hned po merge
-   odstraň workflow upstreamu (oddíl Workflow upstreamu při synchronizaci);
+   tag merge commitem (`git merge --no-ff --no-commit v<verze>`). Ještě
+   před commitem odstraň workflow upstreamu (oddíl Workflow upstreamu při synchronizaci);
    konflikty v nich se čekají. Jiný konflikt je nález pro review, ne věc
    k tichému vyřešení.
 2. **Kontrola forku.** `lazurio/fork-check.sh v<verze>` musí skončit `ok`,
-   a to ještě před pushem větve.
-   Když fork nese opravy kódu, musí projít i
+   a to ještě před pushem větve. Když fork nese opravy kódu, musí projít i
    `lazurio/upstream-check.sh v<verze> v<nejnovější stabilní verze> --test`.
    První z nich a testy pouští v pull requestu i `Lazurio check`.
 3. **Zkouška přechodu.** Do prázdné složky mimo repozitář spusť
@@ -130,7 +129,7 @@ Některé testy upstreamu soubory workflow čtou a ve forku by proto neprošly.
 ### Workflow upstreamu při synchronizaci
 
 Merge upstreamu workflow vrací: změněná jako konflikt „deleted in HEAD“, nová
-rovnou. Po `git merge` je proto **před commitem a před pushem** odstraň:
+rovnou. Slučuj proto s `--no-commit` a **před commitem** je odstraň:
 
 ```
 git ls-files .github/workflows | grep -v '/lazurio-' | sort -u | xargs -r git rm -qf --
@@ -140,6 +139,9 @@ Pak spusť `lazurio/fork-check.sh v<verze>` a teprve po `ok` větev pushni.
 GitHub spouští workflow z commitu, který do něj přijde, takže větev, která je
 nese, se nesmí na GitHub dostat vůbec, ani rozpracovaná. Když se to stane,
 vypni Actions (níže) a větev smaž.
+
+Fork si ze založení nese i staré větve upstreamu s jejich workflow. Do nich se
+nic nepushuje a pull requesty míří jen do `master`; zbytek drží `local_only`.
 
 ### Vypnutí Actions (cesta zpět)
 
