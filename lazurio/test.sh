@@ -11,14 +11,17 @@
 # upstream unit test that imports a source a patch changes. src/cli/main.ts is
 # left out of the second rule, since most of the suite imports it, and so are
 # test/e2e and *.slow.test.ts, which need upstream's Postgres and hours.
-# UNSTABLE names upstream tests that fail at random on the untouched upstream
-# tag too: they say nothing about the patches. Drop a line when upstream fixes
-# its test.
+# LEFT_OUT names upstream tests that say nothing about the patches:
+#   fix-wave-4-integration  its X1 fails at random on the untouched tag
+#                           v0.60.733.0 too (reads up_to_date for synced)
+#   scripts/ci-pr-scope     tests upstream's own test.yml, which the fork does
+#                           not carry
 # <n>/<m> takes every m-th file, for a matrix of jobs. LAZURIO_TEST_POOL is how
 # many files run at once (3), LAZURIO_TEST_TIMEOUT the seconds one may take
 # (600).
 set -euo pipefail
-UNSTABLE='test/fix-wave-4-integration.test.ts' # X1 reads up_to_date for synced, v0.60.733.0
+LEFT_OUT='test/fix-wave-4-integration.test.ts
+test/scripts/ci-pr-scope.test.ts'
 part=1/1; list=
 for arg in "$@"; do
   case "$arg" in
@@ -35,7 +38,7 @@ files=$({
     module=${path%.ts}
     grep -rlE "${module//./\\.}(\.ts|\.js)?['\"]" test --include='*.test.ts' || true
   done | grep -vE '^test/e2e/|\.slow\.test\.ts$' || true
-} | sort -u | grep -vxF "$UNSTABLE" || true)
+} | sort -u | grep -vxF "$LEFT_OUT" || true)
 [ -n "$files" ] || { echo "FAIL: lazurio/patches.list leads to no test file"; exit 1; }
 files=$(awk -v n="${part%/*}" -v m="${part#*/}" 'NR % m == n % m' <<< "$files")
 [ -n "$files" ] || { echo "ok: 0 test files in part $part"; exit 0; }
