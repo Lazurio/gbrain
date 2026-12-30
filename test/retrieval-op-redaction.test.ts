@@ -146,6 +146,8 @@ const SWEEP: Record<string, Row> = {
   assemble_evidence: { args: { hits: [{ source_id: SRC, slug: 'notes/n1', chunk_id: 0 }], return_unit: 'page' } },
   search_by_image: { skip: 'needs image-embedding infra; cross-modal suites own it. Wrapper coverage is the registration test below.' },
   get_links: { args: { slug: 'notes/n1' } },
+  // Slugs and link types only, no context (behavior: test/list-links.test.ts).
+  list_links: { args: {}, content: false },
   get_backlinks: { args: { slug: 'people/alice-example' } },
   traverse_graph: { args: { slug: 'notes/n1', depth: 2 } },
   rank_entities: { args: {} },

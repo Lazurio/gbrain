@@ -26,7 +26,7 @@ import { LINK_READ_DEFAULT_LIMIT, LINK_READ_MAX_LIMIT } from '../engine-constant
 import { opError, type OperationContext } from './contract.ts';
 import { invalidParam } from './op-fix.ts';
 
-type LinkOp = 'get_links' | 'get_backlinks';
+type LinkOp = 'get_links' | 'get_backlinks' | 'list_links';
 type PagedLink = Link & { link_id?: number | string };
 
 const CURSOR_PREFIX = 'lk1.';
@@ -130,6 +130,7 @@ export function reportLinkPage(ctx: OperationContext, opName: LinkOp, p: Record<
   ctx.emitResponseMeta?.('pagination', { limit: listing.limit, returned: page.returned, truncated: next !== undefined, ...(next ? { next_cursor: next } : {}) });
   if (!next) return undefined;
   const args = { ...listingArgs(p), ...(p.limit !== undefined ? { limit: p.limit } : {}), cursor: next };
+  if (ctx.remote === false && opName === 'list_links') return next; // no command of its own: the last row carries the cursor
   if (ctx.remote === false) {
     ctx.logger.warn(`[gbrain] ${commandOf(opName)}: showing ${page.returned} link rows (limit ${listing.limit}); more exist. ` +
       `Continue with --cursor ${next}, or pass --all for every row.`);

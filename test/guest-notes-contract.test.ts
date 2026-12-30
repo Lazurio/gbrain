@@ -67,6 +67,7 @@ const CLASSIFIED: Record<string, Args | { skip: string }> = {
   search_exact: { phrase: SENTINEL },
   search_by_image: skip('searches image pages by an image; a guest note has no image'),
   get_links: { slug: GUEST },
+  list_links: {},
   get_backlinks: { slug: GUEST },
   traverse_graph: { slug: GUEST },
   wanted_pages: {},

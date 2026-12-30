@@ -2,8 +2,8 @@
   "golden": {
     "exitCode": 0,
     "stderr": "",
-    "stdoutBytes": 300735,
-    "stdoutSha256": "33eac5e04d5362ecb7175edec8781ab33558a5dbad8061e781550f43cbc415ac",
+    "stdoutBytes": 301670,
+    "stdoutSha256": "3174a29c8b372ec10d32c8054fa9973737a60313666b999963a00cdc7a9fa3ac",
     "toolNames": [
       "remember",
       "entity",
@@ -46,6 +46,7 @@
       "add_link",
       "remove_link",
       "get_links",
+      "list_links",
       "get_backlinks",
       "list_link_sources",
       "traverse_graph",
@@ -2693,6 +2694,33 @@
           "required": [
             "slug"
           ],
+          "type": "object"
+        },
+        "scope": "read"
+      },
+      {
+        "description": "Every live link between the pages you may read, for drawing the whole graph: the edges get_links returns page by page, in one listing and without their context. For one page use get_links. Up to 500 rows per call (limit, max 5000); a cut list's last row carries truncated: true and next_cursor, which you pass as cursor.",
+        "idempotent": true,
+        "local_only": false,
+        "mutating": false,
+        "name": "list_links",
+        "parameters": {
+          "cursor": "string?",
+          "limit": "number?"
+        },
+        "required_scopes": [],
+        "schema": {
+          "properties": {
+            "cursor": {
+              "description": "next_cursor from the previous call (same filters).",
+              "type": "string"
+            },
+            "limit": {
+              "description": "Rows per call (default 500, max 5000).",
+              "type": "number"
+            }
+          },
+          "required": [],
           "type": "object"
         },
         "scope": "read"

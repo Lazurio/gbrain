@@ -369,6 +369,13 @@ export async function getLinks(exec: ScopedRead, slug: string, opts?: LinkReadSc
     const tJoin = opts?.temporal ? temporalLinkJoinSql('l', opts.excludePrivate) : '';
     const finish = (rows: unknown[]) => finishTemporal(rows, opts);
     const page = linkPageSql(opts, 'from');
+    // Every page at once leaves out the origin's name: with no one page to start from, Postgres underestimates the rows
+    // and joins `o` by a nested loop over all pages. The filters on the origin (liveOriginFilter, privacy) always apply.
+    const everyPage = opts?.page?.everyPage === true;
+    const near = everyPage ? sqlFragment`TRUE` : sqlFragment`f.slug = ${slug}`;
+    const origin = everyPage
+      ? { columns: sqlFragment`NULL::text as origin_slug, NULL::text as origin_source_id,`, join: sqlFragment`` }
+      : { columns: sqlFragment`o.slug as origin_slug, o.source_id as origin_source_id,`, join: sqlFragment`LEFT JOIN pages o ON o.id = l.origin_page_id` };
       // #2200: federated grant scopes ALL THREE page endpoints — from, to, AND
       // the origin (the page that authored the edge, surfaced as origin_slug):
       // an edge whose origin is outside the grant or deleted is dropped with
@@ -379,13 +386,13 @@ export async function getLinks(exec: ScopedRead, slug: string, opts?: LinkReadSc
           SELECT f.slug as from_slug, f.source_id as from_source_id,
                  t.slug as to_slug, t.source_id as to_source_id,
                  l.link_type, ${page.context}, l.link_source,
-                 o.slug as origin_slug, o.source_id as origin_source_id,
+                 ${origin.columns}
                  l.origin_field ${trustedSql(tSel)}${page.id}
           FROM links l
           JOIN pages f ON f.id = l.from_page_id
           JOIN pages t ON t.id = l.to_page_id
-          LEFT JOIN pages o ON o.id = l.origin_page_id ${trustedSql(tJoin)}
-          WHERE f.slug = ${slug} AND f.source_id = ANY(${ids}::text[]) AND t.source_id = ANY(${ids}::text[])
+          ${origin.join} ${trustedSql(tJoin)}
+          WHERE ${near} AND f.source_id = ANY(${ids}::text[]) AND t.source_id = ANY(${ids}::text[])
             AND f.deleted_at IS NULL AND t.deleted_at IS NULL ${liveOriginFilter('l', { sourceIds: ids })} ${trustedSql(privacy)}${page.where}
           ORDER BY l.id${page.limit}
         `);
@@ -404,13 +411,13 @@ export async function getLinks(exec: ScopedRead, slug: string, opts?: LinkReadSc
           SELECT f.slug as from_slug, f.source_id as from_source_id,
                  t.slug as to_slug, t.source_id as to_source_id,
                  l.link_type, ${page.context}, l.link_source,
-                 o.slug as origin_slug, o.source_id as origin_source_id,
+                 ${origin.columns}
                  l.origin_field ${trustedSql(tSel)}${page.id}
           FROM links l
           JOIN pages f ON f.id = l.from_page_id
           JOIN pages t ON t.id = l.to_page_id
-          LEFT JOIN pages o ON o.id = l.origin_page_id ${trustedSql(tJoin)}
-          WHERE f.slug = ${slug} AND f.source_id = ${opts.sourceId}
+          ${origin.join} ${trustedSql(tJoin)}
+          WHERE ${near} AND f.source_id = ${opts.sourceId}
             AND f.deleted_at IS NULL AND t.deleted_at IS NULL ${liveOriginFilter('l')} ${trustedSql(privacy)}${page.where}
           ORDER BY l.id${page.limit}
         `);
@@ -420,13 +427,13 @@ export async function getLinks(exec: ScopedRead, slug: string, opts?: LinkReadSc
         SELECT f.slug as from_slug, f.source_id as from_source_id,
                t.slug as to_slug, t.source_id as to_source_id,
                l.link_type, ${page.context}, l.link_source,
-               o.slug as origin_slug, o.source_id as origin_source_id,
+               ${origin.columns}
                l.origin_field ${trustedSql(tSel)}${page.id}
         FROM links l
         JOIN pages f ON f.id = l.from_page_id
         JOIN pages t ON t.id = l.to_page_id
-        LEFT JOIN pages o ON o.id = l.origin_page_id ${trustedSql(tJoin)}
-        WHERE f.slug = ${slug}
+        ${origin.join} ${trustedSql(tJoin)}
+        WHERE ${near}
           AND f.deleted_at IS NULL AND t.deleted_at IS NULL ${liveOriginFilter('l')} ${trustedSql(privacy)}${page.where}
         ORDER BY l.id${page.limit}
       `);

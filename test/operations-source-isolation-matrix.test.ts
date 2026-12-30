@@ -167,6 +167,7 @@ const MATRIX: Row[] = [
   { name: 'assemble_evidence', mode: 'isolated', args: { hits: [{ source_id: 'srcbeta', slug: 'notes/beta-note', chunk_id: 0 }], return_unit: 'page' } },
   { name: 'get_tags', mode: 'isolated', args: { slug: 'notes/beta-note' } },
   { name: 'get_links', mode: 'isolated', args: { slug: 'notes/beta-note' } },
+  { name: 'list_links', mode: 'isolated', args: {} },
   { name: 'get_backlinks', mode: 'isolated', args: { slug: 'people/beta-person' } },
   { name: 'traverse_graph', mode: 'isolated', args: { slug: 'notes/beta-note', depth: 2 } },
   { name: 'get_timeline', mode: 'isolated', args: { slug: 'people/beta-person' } },

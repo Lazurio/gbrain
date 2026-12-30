@@ -398,6 +398,8 @@ export interface LinkReadPage {
   relationship?: { policy: EdgeTemporalOpts; keep: 'match' | 'hidden' };
   /** Context longer than this is cut, ending in an ellipsis. */
   contextChars?: number;
+  /** getLinks only: the edges of every from page the scope may read, not of one slug, and without the origin's name (list_links); all other conditions stay. */
+  everyPage?: true;
   /** Count the rows in SQL instead of returning them: the read returns one row whose `link_total` is the count. */
   count?: boolean;
 }

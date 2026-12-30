@@ -81,6 +81,7 @@ const LEDGER: Record<string, string> = {
   add_link: 'test/link-source-namespaced-regex.test.ts',
   remove_link: 'test/link-source-namespaced-regex.test.ts',
   get_links: 'test/get-page-federated-scope.test.ts',
+  list_links: 'test/list-links.test.ts',
   get_backlinks: 'test/get-page-federated-scope.test.ts',
   list_link_sources: 'test/link-source-namespaced-regex.test.ts',
   traverse_graph: 'test/regressions/v0_36_frontier_cap.test.ts',
