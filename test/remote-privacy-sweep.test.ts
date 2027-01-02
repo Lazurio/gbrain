@@ -293,6 +293,7 @@ const EXPECTED_OUTCOME: Record<string, Outcome> = {
   // reads that succeed without corpus-marker requirement
   get_tags: 'ok',
   get_links: 'ok',
+  list_links: 'ok',
   list_link_sources: 'ok',
   search_modes: 'ok',
   get_brain_identity: 'ok',

@@ -12,7 +12,7 @@ import { federatedSearchScope } from '../ops/context.ts';
 import { hostFix } from '../ops/op-fix.ts';
 import { currentCallerAccess } from '../search/private-visibility.ts';
 
-const READ_OPS: ReadonlySet<string> = new Set(['search', 'query', 'recall', 'list_pages', 'get_page', 'fetch', 'get_links', 'get_backlinks', 'traverse_graph', 'resolve_slugs', 'get_timeline']);
+const READ_OPS: ReadonlySet<string> = new Set(['search', 'query', 'recall', 'list_pages', 'get_page', 'fetch', 'get_links', 'list_links', 'get_backlinks', 'traverse_graph', 'resolve_slugs', 'get_timeline']);
 
 export function accessPolicyNotices(op: string, ctx: OperationContext): Notice[] {
   if (ctx.remote === false || !READ_OPS.has(op)) return [];

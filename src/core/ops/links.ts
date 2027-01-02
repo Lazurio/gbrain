@@ -291,6 +291,27 @@ const linkIdentity = (l: Link) => JSON.stringify([
 ]);
 
 /**
+ * What one link read may return, decided in one place for get_links,
+ * get_backlinks and list_links: the sources, the privacy and reader rules,
+ * and which relationships count as live. `where` goes into the engine's read
+ * (`getLinks` / `getBacklinks`), which applies all of it in SQL.
+ */
+async function resolveLinkRead(ctx: OperationContext, p: Record<string, unknown>, opName: 'get_links' | 'get_backlinks' | 'list_links') {
+  const { requested, policy } = await resolveLinkReadScope(ctx, p, opName);
+  const temporal = await resolveEdgeTemporal(ctx, p, opName);
+  const listing = parseLinkListing(ctx, opName, p, policy);
+  // Rows come back annotated with their relationship status; the policy
+  // itself runs in SQL (and a second read counts what it hid).
+  const annotate = temporal.disabled ? undefined : { ...temporal, status: 'all' as const, during: undefined };
+  const filtering = !temporal.disabled && relationshipFilterSql('l', temporal) !== 'TRUE';
+  const where: Pick<LinkReadPage, 'relationship'> = filtering ? { relationship: { policy: temporal, keep: 'match' } } : {};
+  const scopes: PageReadPolicy[] = ctx.remote === false && policy.sourceIds
+    ? policy.sourceIds.map((sourceId) => ({ ...policy, sourceIds: undefined, sourceId }))
+    : [policy];
+  return { requested, policy, temporal, listing, annotate, filtering, where, scopes };
+}
+
+/**
  * get_links / get_backlinks body: one page of a page's edges (#6876,
  * link-paging.ts). A trusted local unqualified read whose scope widened to
  * the federated set runs the scalar read once per federated source and
@@ -308,18 +329,9 @@ async function readLinkEdges(
   direction: 'out' | 'in',
 ): Promise<{ links: Link[]; nextCursor?: string }> {
   const slug = p.slug as string;
-  const { requested, policy } = await resolveLinkReadScope(ctx, p, opName);
-  const temporal = await resolveEdgeTemporal(ctx, p, opName);
-  const listing = parseLinkListing(ctx, opName, p, policy);
+  const { requested, policy, temporal, listing, annotate, filtering, where, scopes } = await resolveLinkRead(ctx, p, opName);
   const linkType = typeof p.link_type === 'string' && p.link_type ? p.link_type : undefined;
   const fromType = direction === 'in' ? await backlinkTypeFilter(ctx, p, policy) : undefined;
-  // Rows come back annotated with their relationship status; the policy
-  // itself runs in SQL (and a second read counts what it hid).
-  const annotate = temporal.disabled ? undefined : { ...temporal, status: 'all' as const, during: undefined };
-  const filtering = !temporal.disabled && relationshipFilterSql('l', temporal) !== 'TRUE';
-  const scopes: PageReadPolicy[] = ctx.remote === false && policy.sourceIds
-    ? policy.sourceIds.map((sourceId) => ({ ...policy, sourceIds: undefined, sourceId }))
-    : [policy];
   const read = async (page: LinkReadPage) => {
     const streams: Link[][] = [];
     const merged = new Map<string, Link>();
@@ -356,7 +368,7 @@ async function readLinkEdges(
   let afterId = listing.afterId;
   let nextId: number | undefined;
   do {
-    const { streams, rows } = await read({ ...base, afterId, limit: listing.limit + 1, ...(filtering ? { relationship: { policy: temporal, keep: 'match' as const } } : {}) });
+    const { streams, rows } = await read({ ...base, afterId, limit: listing.limit + 1, ...where });
     const page = cutLinkPage(streams, rows, listing.limit);
     if (filtering) {
       const counted = await read({ ...(linkType ? { linkType } : {}), ...(fromType ? { fromType } : {}), afterId, throughId: page.nextId, relationship: { policy: temporal, keep: 'hidden' }, count: true });
@@ -371,6 +383,39 @@ async function readLinkEdges(
   reportTemporal(ctx, opName, p, temporal, hidden);
   if (kept.length === 0 && hidden === 0 && listing.afterId === undefined && !fromType) await hintScopedLinkMiss(ctx, p, requested, policy, direction);
   return { links: kept, nextCursor: reportLinkPage(ctx, opName, p, listing, { returned: kept.length, nextId }) };
+}
+
+/** Links looked at per read of list_links: each read costs its window, however many links the brain holds. */
+const EVERY_EDGE_WINDOW = 5000;
+
+/**
+ * list_links body: get_links without the slug. The same engine read under the
+ * same source scope, privacy, reader and temporal policy, for the from pages
+ * of all slugs at once, in `links.id` order. It reads window after window of
+ * link ids until the listing's page is full, so a page never comes back short
+ * because of links its reader may not see. The identity union adds nothing
+ * here: a co-member's edges are in the listing under their own page.
+ */
+async function readEveryEdge(ctx: OperationContext, p: Record<string, unknown>): Promise<{ links: Link[]; nextCursor?: string }> {
+  const { temporal, listing, annotate, where, scopes } = await resolveLinkRead(ctx, p, 'list_links');
+  const found: Link[] = [];
+  let afterId = listing.afterId ?? 0;
+  while (found.length <= listing.limit) {
+    const [window] = await ctx.engine.executeRaw<{ last: number | string | null }>(
+      'SELECT max(id) AS last FROM (SELECT id FROM links WHERE id > $1 ORDER BY id LIMIT $2) w', [afterId, EVERY_EDGE_WINDOW]);
+    if (window?.last == null) break;
+    const throughId = Number(window.last);
+    const page: LinkReadPage = { everyPage: true, afterId, throughId, contextChars: 1, ...where };
+    const rows: Link[] = [];
+    // Each source's read returns the edges of its own from pages, so no edge comes twice.
+    for (const scope of scopes) rows.push(...await ctx.engine.getLinks('', { ...scope, ...(annotate ? { temporal: annotate } : {}), page }));
+    found.push(...filterTemporalLinks(rows, temporal).kept.sort((a, b) => linkId(a) - linkId(b)));
+    afterId = throughId;
+  }
+  reportTemporal(ctx, 'list_links', p, temporal, null);
+  const links = found.slice(0, listing.limit);
+  const nextId = found.length > listing.limit ? linkId(links[links.length - 1]) : undefined;
+  return { links, nextCursor: reportLinkPage(ctx, 'list_links', p, listing, { returned: links.length, nextId }) };
 }
 
 /**
@@ -439,6 +484,25 @@ const get_links: Operation = {
   },
   scope: 'read',
   cliHints: { name: 'links', aliases: ['get_links'], positional: ['slug'] },
+};
+
+/** Fields of a list_links row: the edge itself, without the evidence (context, origin) get_links adds for one page. */
+const edgeOf = ({ from_slug, from_source_id, to_slug, to_source_id, link_type, link_source }: Link) =>
+  ({ from_slug, from_source_id, to_slug, to_source_id, link_type, link_source }) as Link;
+
+const list_links: Operation = {
+  name: 'list_links',
+  mutating: false,
+  idempotent: true,
+  outputRedaction: 'retrieval',
+  description: `Every live link between the pages you may read, for drawing the whole graph: the edges get_links returns page by page, in one listing and without their context. For one page use get_links. Up to ${LINK_READ_DEFAULT_LIMIT} rows per call (limit, max ${LINK_READ_MAX_LIMIT}); a cut list's last row carries truncated: true and next_cursor, which you pass as cursor.`,
+  params: { limit: LINK_LIMIT_PARAM, cursor: LINK_CURSOR_PARAM },
+  handler: async (ctx, p) => {
+    const { links, nextCursor } = await readEveryEdge(ctx, p);
+    return finishLinkPage(links.map(edgeOf), nextCursor);
+  },
+  scope: 'read',
+  cliHints: { name: 'list-links', hidden: true },
 };
 
 const get_backlinks: Operation = {
@@ -693,5 +757,5 @@ const wanted_pages: Operation = {
 
 // Ops in EXACTLY the canonical `operations` array order.
 export const linksOperations: Operation[] = [
-  add_link, remove_link, get_links, get_backlinks, list_link_sources, traverse_graph, wanted_pages,
+  add_link, remove_link, get_links, list_links, get_backlinks, list_link_sources, traverse_graph, wanted_pages,
 ];

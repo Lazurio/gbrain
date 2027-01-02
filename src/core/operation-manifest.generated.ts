@@ -2277,6 +2277,30 @@ export const OPERATION_MANIFEST: OperationMeta[] = [
     "area": "links"
   },
   {
+    "name": "list_links",
+    "mutating": false,
+    "idempotent": true,
+    "outputRedaction": "retrieval",
+    "description": "Every live link between the pages you may read, for drawing the whole graph: the edges get_links returns page by page, in one listing and without their context. For one page use get_links. Up to 500 rows per call (limit, max 5000); a cut list's last row carries truncated: true and next_cursor, which you pass as cursor.",
+    "params": {
+      "limit": {
+        "type": "number",
+        "minimum": 1,
+        "description": "Rows per call (default 500, max 5000)."
+      },
+      "cursor": {
+        "type": "string",
+        "description": "next_cursor from the previous call (same filters)."
+      }
+    },
+    "scope": "read",
+    "cliHints": {
+      "name": "list-links",
+      "hidden": true
+    },
+    "area": "links"
+  },
+  {
     "name": "get_backlinks",
     "mutating": false,
     "idempotent": true,

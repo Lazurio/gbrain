@@ -104,6 +104,7 @@ export const OPERATION_LOADERS: Record<string, readonly [() => Promise<Record<st
   "add_link": [load_links, "linksOperations"],
   "remove_link": [load_links, "linksOperations"],
   "get_links": [load_links, "linksOperations"],
+  "list_links": [load_links, "linksOperations"],
   "get_backlinks": [load_links, "linksOperations"],
   "list_link_sources": [load_links, "linksOperations"],
   "traverse_graph": [load_links, "linksOperations"],
